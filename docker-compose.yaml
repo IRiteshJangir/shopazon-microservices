@@ -1,0 +1,201 @@
+services:
+  
+  # Admin Panel Frontend (React + Vite)
+  admin-panel:
+    build: ./frontend/admin-panel
+    container_name: shopazon-admin-panel
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./frontend/admin-panel/src:/app/src
+      - ./frontend/admin-panel/index.html:/app/index.html
+    depends_on:
+      - api-gateway
+    networks:
+      - shopazon-net
+  
+  # User Panel Frontend (React + Vite)
+  user-panel:
+    build: ./frontend/user-panel
+    container_name: shopazon-user-panel
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend/user-panel/src:/app/src
+      - ./frontend/user-panel/index.html:/app/index.html
+    depends_on:
+      - api-gateway
+    networks:
+      - shopazon-net
+
+  # Order Service (Node + Express + PostgreSQL + RabbitMQ)
+  order-service:
+    build: ./services/order-service
+    container_name: shopazon-order
+    ports:
+      - "8004:8004"
+    environment:
+      - PORT=8004
+      - DATABASE_URL=postgresql://admin:password123@postgres:5432/order_db
+      - RABBITMQ_URL=amqp://rabbitmq:5672
+      - JWT_SECRET=super_secret_jwt_key_change_in_prod
+    volumes:
+      - ./services/order-service/src:/app/src
+    depends_on:
+      - postgres
+      - rabbitmq
+    networks:
+      - shopazon-net
+
+  # Cart Service (Node + Express + Redis)
+  cart-service:
+    build: ./services/cart-service
+    container_name: shopazon-cart
+    ports:
+      - "8003:8003"
+    environment:
+      - PORT=8003
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=super_secret_jwt_key_change_in_prod
+    volumes:
+      - ./services/cart-service/src:/app/src
+    depends_on:
+      - redis
+    networks:
+      - shopazon-net
+
+  # Product Service (Node + Express)
+  product-service:
+    build: ./services/product-service
+    container_name: shopazon-product
+    ports:
+      - "8002:8002"
+    environment:
+      - PORT=8002
+      - MONGO_URI=mongodb://mongo-product:27017/product_db
+      - JWT_SECRET=super_secret_jwt_key_change_in_prod
+    volumes:
+      - ./services/product-service/src:/app/src
+    depends_on:
+      - mongo-product
+    networks:
+      - shopazon-net
+  
+
+  # Notification Service (RabbitMQ Consumer)
+  notification-service:
+    build: ./services/notification-service
+    container_name: shopazon-notification
+    environment:
+      - RABBITMQ_URL=amqp://rabbitmq:5672
+    volumes:
+      - ./services/notification-service/src:/app/src
+    depends_on:
+      - rabbitmq
+    networks:
+      - shopazon-net
+
+  # API Gateway (Single Entry Point - Port 8000)
+  api-gateway:
+    build: ./api-gateway
+    container_name: shopazon-gateway
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - AUTH_SERVICE_URL=http://auth-service:8001/api/auth
+      - PRODUCT_SERVICE_URL=http://product-service:8002/api/products
+      - CART_SERVICE_URL=http://cart-service:8003/api/cart
+      - ORDER_SERVICE_URL=http://order-service:8004/api/orders
+    volumes:
+      - ./api-gateway/src:/app/src
+    depends_on:
+      - auth-service
+      - product-service
+      - cart-service
+      - order-service
+    networks:
+      - shopazon-net
+
+
+  # MongoDB for Product Service
+  mongo-product:
+    image: mongo:7
+    container_name: shopazon-mongo-product
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo_product_data:/data/db
+    networks:
+      - shopazon-net
+
+  # 1. Auth Service (Node + Express)
+  auth-service:
+    build: ./services/auth-service
+    container_name: shopazon-auth
+    ports:
+      - "8001:8001"
+    environment:
+      - PORT=8001
+      - MONGO_URI=mongodb://mongo-auth:27017/auth_db
+      - JWT_SECRET=super_secret_jwt_key_change_in_prod
+    volumes:
+      - ./services/auth-service/src:/app/src
+    depends_on:
+      - mongo-auth
+    networks:
+      - shopazon-net
+
+  # 2. MongoDB for Auth Service
+  mongo-auth:
+    image: mongo:7
+    container_name: shopazon-mongo-auth
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_auth_data:/data/db
+    networks:
+      - shopazon-net
+
+  # 3. Redis (Cart Service ke liye ready rakh rahe hain)
+  redis:
+    image: redis:7-alpine
+    container_name: shopazon-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - shopazon-net
+
+  # 4. PostgreSQL (Order & Payment Service ke liye)
+  postgres:
+    image: postgres:16-alpine
+    container_name: shopazon-postgres
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: order_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - shopazon-net
+
+  # 5. RabbitMQ (Async Notifications ke liye)
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: shopazon-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672" # Management UI
+    networks:
+      - shopazon-net
+
+volumes:
+  mongo_auth_data:
+  mongo_product_data:
+  postgres_data:
+
+networks:
+  shopazon-net:
+    driver: bridge
